@@ -1,0 +1,88 @@
+вільно на /: 5.5G
+
+=============== КРОК 1. Підготовка: локальний веб-сервер на PC1 ===============
+
+LISTEN 0      5           10.0.0.1:8080      0.0.0.0:*          
+сервер на 10.0.0.1:8080 піднято
+
+=============== КРОК 2. Скидання стану, щоб спостерігати повний цикл ===============
+
+ARP-кеш і оренда DHCP очищені
+
+=============== КРОК 3. Захоплення всього трафіку клієнта ===============
+
+tshark запущено на br0 без фільтра
+
+>>> 3.1 отримання адреси по DHCP
+DHCPDISCOVER on veth-a1 to 255.255.255.255 port 67 interval 3 (xid=0x4fe15420)
+DHCPOFFER of 10.0.0.10 from 10.0.0.1
+DHCPREQUEST for 10.0.0.10 on veth-a1 to 255.255.255.255 port 67 (xid=0x2054e14f)
+DHCPACK of 10.0.0.10 from 10.0.0.1 (xid=0x4fe15420)
+bound to 10.0.0.10 -- renewal in 274 seconds.
+
+>>> 3.2 перевірка шлюзу
+0.0.0.0         10.0.0.1        0.0.0.0         UG    0      0        0 veth-a1
+10.0.0.0        0.0.0.0         255.0.0.0       U     0      0        0 veth-a1
+
+>>> 3.3 HTTP-запит до локального сервера PC1
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3.12.3
+Date: Tue, 08 Dec 2026 00:50:12 GMT
+Content-type: text/html
+Content-Length: 146
+Last-Modified: Tue, 08 Dec 2026 00:50:05 GMT
+
+>>> 3.4 HTTP-запит назовні (через NAT, з резолвінгом імені)
+
+>>> 3.5 той самий ресурс, але через HTTPS
+  код відповіді: 200, обсяг: 577 Б
+
+кадрів захоплено: 64, файл 16K
+
+=============== КРОК 4. Які протоколи присутні у сеансі ===============
+
+
+===================================================================
+Protocol Hierarchy Statistics
+Filter: 
+
+eth                                      frames:64 bytes:12195
+  ip                                     frames:60 bytes:12027
+    udp                                  frames:18 bytes:2553
+      dhcp                               frames:4 bytes:1372
+      dns                                frames:14 bytes:1181
+    tcp                                  frames:42 bytes:9474
+      http                               frames:2 bytes:354
+        data-text-lines                  frames:1 bytes:212
+          tcp.segments                   frames:1 bytes:212
+      tls                                frames:12 bytes:6990
+  arp                                    frames:4 bytes:168
+===================================================================
+
+=============== КРОК 5. Хронологія сеансу за протоколами ===============
+
+--- DHCP ---
+    1 0.000000000      0.0.0.0 → 255.255.255.255 DHCP 342 DHCP Discover - Transaction ID 0x4fe15420
+    2 0.001068128     10.0.0.1 → 10.0.0.10    DHCP 344 DHCP Offer    - Transaction ID 0x4fe15420
+    3 0.001266712      0.0.0.0 → 255.255.255.255 DHCP 342 DHCP Request  - Transaction ID 0x4fe15420
+    4 0.005062555     10.0.0.1 → 10.0.0.10    DHCP 344 DHCP ACK      - Transaction ID 0x4fe15420
+
+--- ARP ---
+    5 1.055239751 92:11:6d:82:37:a5 → Broadcast    ARP 42 Who has 10.0.0.1? Tell 10.0.0.10
+    6 1.055281918 fe:6b:e4:e4:a0:d0 → 92:11:6d:82:37:a5 ARP 42 10.0.0.1 is at fe:6b:e4:e4:a0:d0
+   27 6.320600027 fe:6b:e4:e4:a0:d0 → 92:11:6d:82:37:a5 ARP 42 Who has 10.0.0.10? Tell 10.0.0.1
+   28 6.320629986 92:11:6d:82:37:a5 → fe:6b:e4:e4:a0:d0 ARP 42 10.0.0.10 is at 92:11:6d:82:37:a5
+
+--- DNS ---
+   19 1.082208407    10.0.0.10 → 8.8.8.8      DNS 72 Standard query 0x5f2a A neverssl.com
+   20 1.083299785    10.0.0.10 → 8.8.8.8      DNS 72 Standard query 0xc92b AAAA neverssl.com
+   21 1.122838808      8.8.8.8 → 10.0.0.10    DNS 88 Standard query response 0x5f2a A neverssl.com A 34.223.124.45
+   22 6.157230130    10.0.0.10 → 8.8.8.8      DNS 72 Standard query 0x5f2a A neverssl.com
+
+--- встановлення TCP-з'єднання до локального сервера ---
+    7 1.055288085    10.0.0.10 → 10.0.0.1     TCP 74 52332 → 8080 [SYN] Seq=0 Win=64240 Len=0 MSS=1460 SACK_PERM TSval=696215086 TSecr=0 WS=128
+    8 1.055327377     10.0.0.1 → 10.0.0.10    TCP 74 8080 → 52332 [SYN, ACK] Seq=0 Ack=1 Win=65160 Len=0 MSS=1460 SACK_PERM TSval=3614485012 TSecr=696215086 WS=128
+
+--- HTTP ---
+   10 1.055813378    10.0.0.10 → 10.0.0.1     HTTP 142 GET / HTTP/1.1 
+   14 1.069137997     10.0.0.1 → 10.0.0.10    HTTP 212 HTTP/1.0 200 OK  (text/html)
